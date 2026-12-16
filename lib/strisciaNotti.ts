@@ -53,6 +53,7 @@ export type NotteStriscia = {
   cameraId: string | null   // null = camera ancora da scegliere
   camera: string | null     // il nome («Lena»), «Lena + Amelia» con due camere insieme
   letto: boolean            // il letto in più è acceso questa notte
+  listinoLetto?: number     // solo sulle nuove notti di Cambia date, anche zero (Lena in tre)
   dentro: boolean           // false = «non dorme qui», la notte non entra nel conto
   persone: number
   motivo: string | null     // perché la camera manca: «Lena è occupata»
@@ -231,9 +232,13 @@ export function avvisiStriscia(notti: NotteStriscia[]): string[] {
 
 
 // ── Chi è libero questa notte ───────────────────────────────────────────────
-// Le regole sono quelle di lib/disponibilita: le camere occupate da un'altra
-// prenotazione non compaiono affatto. La capienza NON toglie camere
-// dall'elenco: se la camera scelta non basta lo dice un avviso, senza bloccare.
+// Cambia date mostra tutte le camere attive distinguendo le occupate.
+// Gli altri selettori continuano a ricevere solo quelle libere. La capienza
+// rimane un avviso e non esclude camere dalla scelta.
+export function camereDellaNottePerStato(iso: string, contesto: ContestoNotti, persone = 1) {
+  return camereLibere(contesto.camere, contesto.altre, iso, giornoDopo(iso), persone)
+}
+
 export function camereDellaNotte(iso: string, contesto: ContestoNotti): CameraStriscia[] {
   return camereLibere(contesto.camere, contesto.altre, iso, giornoDopo(iso), 1).libere
 }
@@ -650,9 +655,19 @@ export function pianoNotti(notti: NotteStriscia[], segmenti: SegmentoNotti[], co
   if (ambiti && notti.some(n => n.dentro && !origineNotte(n))) return { ...vuoto, errore: ACCORDI_MISTI_DA_VERIFICARE }
   // Non fondere notti con prezzi/accordi diversi solo perché ospiti e camera
   // coincidono. La provenienza resta nelle date dei tratti già salvati.
+  // Una notte nuova non eredita il supplemento di un’altra camera.
+  // Se nella stessa camera ci sono letti già contabilizzati a un prezzo
+  // diverso, separiamo i tratti per non ricalcolare le vecchie notti.
+  const listini = new Map(notti.filter(n => n.letto && n.listinoLetto != null).map(n => [n.iso, n.listinoLetto!]))
   const porzioni: { origine: string | null; notti: NotteStriscia[] }[] = []
   for (const n of notti) {
-    const origine = ambiti ? origineNotte(n)?.id ?? null : null
+    const listino = listini.get(n.iso)
+    const separa = listino != null && righe.some(r => {
+      if ((r.room_id ?? r.rooms?.id) !== n.cameraId || !nottiConLetto(r).length) return false
+      const accordo = accordoDi(r)
+      return !accordo || accordo.criterio !== 'notte' || accordo.importo !== listino
+    })
+    const origine = separa ? 'listino:' + listino : ambiti ? origineNotte(n)?.id ?? null : null
     const ultima = porzioni[porzioni.length - 1]
     if (ultima && ultima.origine === origine) ultima.notti.push(n)
     else porzioni.push({ origine, notti: [n] })
@@ -660,9 +675,13 @@ export function pianoNotti(notti: NotteStriscia[], segmenti: SegmentoNotti[], co
   const blocchi = porzioni.flatMap(p => blocchiDaNotti(p.notti))
   if (blocchi.length === 0) return { ...vuoto, errore: NESSUNA_NOTTE }
   const accordoLetto = !listiniDiversi ? accordoDi(conAccordo ?? null) : null
-  const accordiPerBlocco = blocchi.map(b => ambiti
-    ? accordoDi(origineNotte(notti.find(n => n.iso === b.check_in && n.cameraId === b.cameraId)!))
-    : accordoLetto)
+  const accordiPerBlocco = blocchi.map((b): AccordoLetto | null => {
+    const nuova = b.nottiLetto.find(iso => listini.has(iso))
+    if (nuova) return { importo: listini.get(nuova)!, criterio: 'notte' }
+    return ambiti
+      ? accordoDi(origineNotte(notti.find(n => n.iso === b.check_in && n.cameraId === b.cameraId)!))
+      : accordoLetto
+  })
   const lettoPerBlocco: (number | null)[] = blocchi.map(() => null)
   // Uno stesso «30 in tutto» o «ogni4» non riparte a ogni taglio: si divide
   // solo fra i blocchi del SUO accordo, lasciando gli altri al proprio prezzo.

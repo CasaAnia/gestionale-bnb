@@ -105,8 +105,10 @@ function StrisciaMaison({ notti, onNotte, scelta, conRiassunto = true, className
   )
 }
 
-export default function StrisciaNottiCamere({ notti, oggi, onNotte, scelta, ospitiAttesi, spiegazione = true, riassunto = true, className = '' }: {
+export default function StrisciaNottiCamere({ notti, oggi, onNotte, scelta, ospitiAttesi, nottiFisse, spiegazione = true, riassunto = true, className = '' }: {
   notti: NotteStriscia[]
+  /** In Cambia date usa le tessere singole e blocca le notti già salvate. */
+  nottiFisse?: ReadonlySet<string>
   /** la data di oggi (YYYY-MM-DD): la notte di stanotte si scrive in verde */
   oggi?: string
   /** il tocco su una notte */
@@ -121,7 +123,7 @@ export default function StrisciaNottiCamere({ notti, oggi, onNotte, scelta, ospi
   riassunto?: boolean
   className?: string
 }) {
-  const maison = useMaison()
+  const maison = useMaison() && !nottiFisse
   if (notti.length === 0) return null
   if (maison) return <StrisciaMaison notti={notti} onNotte={onNotte} scelta={scelta} conRiassunto={riassunto} className={className} />
   const stretta = compatta(notti.length)
@@ -137,11 +139,12 @@ export default function StrisciaNottiCamere({ notti, oggi, onNotte, scelta, ospi
             const tinta = tintaCamera(n.camera)
             const fuori = !n.dentro
             const senzaCamera = n.dentro && !n.camera
+            const fissa = nottiFisse?.has(n.iso)
             const segnata = n.iso === scelta
             return (
               <button key={n.iso} type="button" data-notte={n.iso} data-oggi={n.iso === oggi || undefined} data-fuori={fuori || undefined} data-cambia={cambi[i] || undefined} data-scelta={segnata || undefined}
-                onClick={onNotte ? () => onNotte(n) : undefined} disabled={!onNotte}
-                aria-label={`${titoloNotte(n.iso)}: ${fuori ? 'non dorme qui' : n.camera ?? 'camera da scegliere'}${n.letto ? ', con letto in più' : ''}. Tocca per cambiare`}
+                onClick={onNotte ? () => onNotte(n) : undefined} disabled={!onNotte || fissa}
+                aria-label={`${titoloNotte(n.iso)}: ${fuori ? 'non dorme qui' : n.camera ?? 'camera da scegliere'}${n.letto ? ', con letto in più' : ''}. ${fissa ? 'Notte già prenotata' : 'Tocca per cambiare'}`}
                 className="relative min-w-0 text-left">
                 <Giorno iso={n.iso} stretta={stretta} oggi={n.iso === oggi} />
                 {/* il segno del cambio camera, fra questa colonnina e quella prima */}

@@ -90,7 +90,7 @@ test('B1: la riga «Annulla · Salva» sta 24 px sotto il contenuto, in tutti i 
 test('B1: l’altezza nuova di ogni foglio, misurata a 390 px nel suo caso più lungo', async () => {
   const { ALTEZZE_FOGLI } = await import('./altezzeFogli.ts')
   assert.deepEqual({ ...ALTEZZE_FOGLI }, {
-    date: 530, cambioCamera: 417, togliCamera: 226, sconto: 382, comePaga: 434, togliPagamento: 297, nota: 389, annulla: 343,
+    date: 620, cambioCamera: 417, togliCamera: 226, sconto: 382, comePaga: 434, togliPagamento: 297, nota: 389, annulla: 343,
     mancatoArrivo: 500, prezzoSoggiorno: 655, cliente: 771, cambiaCliente: 720, provenienza: 323, chiDorme: 412, persona: 391, notte: 552,
   })
   assert.match(leggi('components/nuova/ConLei.tsx'), /<Foglio titolo=\{TITOLO_FOGLIETTO\} altezza=\{ALTEZZE_FOGLI\.persona\}/)

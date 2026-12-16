@@ -604,6 +604,10 @@ test('«Cambia date» sotto ogni striscia: arrivo e partenza, l’effetto sul co
   assert.match(date, /<CampoData etichetta="Arrivo" valore=\{arrivo\}[^\n]*dati="arrivo" ottone/)
   assert.match(date, /<CampoData etichetta="Partenza" valore=\{partenza\}[^\n]*dati="partenza" ottone/)
   assert.match(date, /nottiConDate\(notti, arrivo, partenza, contesto, scelte\)/)
+  assert.match(date, /<StrisciaNottiCamere notti=\{bozza\} nottiFisse=\{esistenti\}/)
+  assert.match(date, /acceso=\{sceltaQui\} spenta=\{!libera\}/)
+  assert.match(date, /camereDellaNottePerStato\(attiva.iso, contesto, attiva.persone\)/)
+  assert.doesNotMatch(date, /<select/)
   assert.match(date, /data-conto-dopo/)
   // con un guaio (una notte senza camera libera) «Fatto» non fa niente
   assert.match(date, /if \(dateBuone && !\(conto && conto\.guaio\)\) onFatto\(bozza\)/)

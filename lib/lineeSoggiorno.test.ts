@@ -3,6 +3,7 @@
 // camere in parallelo = più linee; ogni linea si salva da sola, le altre
 // contano come altre prenotazioni; il conto si vede prima di salvare.
 // ============================================================================
+import { completaNotte, erroreNuovaNotte } from './ospitiCambiaDate.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -11,7 +12,7 @@ import {
   confermaNotti, conPrezzoConcordato, RIVEDI_SCONTO, AVVISO_RIVEDI_SCONTO, DURATA_CONFERMA_NOTTI, DURATA_CONFERMA_SCONTO,
   nottiDaCuiCambiare, camereDaLi, cambiaCameraDaLi,
 } from './lineeSoggiorno.ts'
-import { pianoNotti, cambiaCamera, camereDellaNotte, lettoDisponibileNotte, nonDormeQui, type ContestoNotti, type CameraStriscia } from './strisciaNotti.ts'
+import { pianoNotti, camereDellaNottePerStato, cambiaCamera, camereDellaNotte, lettoDisponibileNotte, nonDormeQui, type ContestoNotti, type CameraStriscia } from './strisciaNotti.ts'
 import { LENA_ID } from './lettiAggiuntivi.ts'
 
 const LENA: CameraStriscia = { id: LENA_ID, name: 'Lena', base_price: 80, has_extra_bed: true, extra_bed_price: 10 } as unknown as CameraStriscia
@@ -258,4 +259,150 @@ test('Cambia date: Ambra 14–17, tripla solo il 17, ritorno automatico in Ambra
   assert.deepEqual(nuove.slice(0, 3), linea.notti)
   assert.deepEqual(nuove.slice(3).map(n => n.camera), ['Tripla', 'Ambra', 'Ambra'])
   assert.equal(pianoNotti(nuove, linea.segmenti, ctx).errore, null)
+})
+
+test('Cambia date: tutte le camere attive, occupazione limitata alla notte scelta', () => {
+  const ctx = { camere: [...camere, { ...AMELIA, id: 'chiusa', active: false }], ospiti: 2,
+    altre: [riga('b', AMBRA, '2026-12-17', '2026-12-18')] }
+  const notte = camereDellaNottePerStato('2026-12-17', ctx)
+  assert.deepEqual(notte.libere.map(c => c.name), ['Amelia', 'Lena'])
+  assert.deepEqual(notte.occupate.map(c => c.name), ['Ambra'])
+  assert.deepEqual(camereDellaNottePerStato('2026-12-18', ctx).libere.map(c => c.name), ['Amelia', 'Ambra', 'Lena'])
+})
+
+test('Cambia date: solo il 17 in Lena cambia ospiti, letti condivisi, prezzo e campi da salvare', () => {
+  const [linea] = lineeDelSoggiorno([riga('a', AMBRA, '2026-12-14', '2026-12-17')])
+  const lena = { ...LENA, double_price: 90 }
+  const iso = '2026-12-17'
+  const ctx = { camere: [AMBRA, lena], ospiti: 2, altre: [riga('b', AMBRA, iso, '2026-12-18')] }
+  const base = nottiConDate(linea.notti, '2026-12-14', '2026-12-19', ctx, { [iso]: lena.id })
+  for (const [persone, prezzo] of [[2, 80], [3, 90], [4, 100]]) {
+    const nuove = base.map(n => n.iso === iso ? completaNotte(n, { persone, lettoManuale: false }, ctx) : n)
+    assert.equal(erroreNuovaNotte(nuove[3], ctx), null)
+    const piano = pianoNotti(nuove, linea.segmenti, ctx)
+    assert.equal(piano.errore, null)
+    const r = piano.crea.find(c => c.room_id === lena.id)!
+    assert.deepEqual([r.num_guests, r.extra_bed_dates, r.total_amount], [persone, persone > 2 ? [iso] : [], prezzo])
+    assert.deepEqual(nuove.slice(0, 3), linea.notti)
+    assert.deepEqual(nuove[4], base[4])
+    assert.equal(piano.crea.find(c => c.room_id === AMBRA.id)?.total_amount, 70)
+  }
+  const unLetto = { ...ctx, altre: [riga('b', AMBRA, iso, '2026-12-18', { extra_bed: true, extra_bed_dates: [iso] })] }
+  const notte = (persone: number) => completaNotte(base[3], { persone, lettoManuale: false }, unLetto)
+  assert.equal(notte(3).letto, true)
+  assert.match(erroreNuovaNotte(notte(4), unLetto)!, /Letti insufficienti/)
+  const pieni = { ...unLetto, altre: [...unLetto.altre, riga('c', AMELIA, iso, '2026-12-18', { extra_bed: true, extra_bed_dates: [iso] })] }
+  assert.equal(completaNotte(base[3], { persone: 2, lettoManuale: true }, pieni).letto, false)
+  const amelia = { ...AMELIA, has_extra_bed: true }
+  const ctx2 = { ...ctx, camere: [amelia] }
+  const seconda = completaNotte({ ...base[3], cameraId: amelia.id, camera: amelia.name }, undefined, ctx2)
+  assert.equal(seconda.letto, true)
+  assert.match(erroreNuovaNotte({ ...seconda, persone: 3 }, ctx2)!, /non basta/)
+})
+
+test('Cambia date: quattro solo in Lena, anche cambiando camera, con entrambi i letti liberi', () => {
+  const iso = '2026-12-17'
+  const camere = [
+    { ...AMELIA, has_extra_bed: true, base_price: 70, extra_bed_price: 5 },
+    { ...AMBRA, name: 'Allegra', id: 'allegra', base_price: 80 },
+    { ...AMBRA, base_price: 80 },
+    { ...LENA, double_price: 90 },
+  ]
+  const ctx = { camere, ospiti: 2, altre: [] }
+  const [linea] = lineeDelSoggiorno([riga('a', camere[3], '2026-12-14', iso)])
+  const stato = camereDellaNottePerStato(iso, ctx, 4)
+  assert.deepEqual(stato.libere.map(c => c.name), ['Lena'])
+  assert.deepEqual(stato.escluse.map(c => c.name), ['Amelia', 'Allegra', 'Ambra'])
+  assert.equal(camereDellaNottePerStato(iso, ctx, 5).libere.length, 0)
+  for (const c of camere) {
+    const n = nottiConDate(linea.notti, '2026-12-14', '2026-12-18', ctx, { [iso]: c.id })[3]
+    const dopo = completaNotte(n, { persone: 4, lettoManuale: false }, ctx)
+    assert.equal(dopo.persone, 4, 'nessuna riduzione silenziosa')
+    assert.equal(erroreNuovaNotte(dopo, ctx) === null, c.name === 'Lena')
+  }
+  for (const status of ['confermata', 'completata', 'annullata', 'in attesa']) {
+    const altra = riga('altra', camere[0], iso, '2026-12-18', { status, extra_bed: true, extra_bed_dates: [iso] })
+    const occupato = { ...ctx, altre: [altra] }
+    assert.equal(camereDellaNottePerStato(iso, occupato, 4).libere.length, ['confermata', 'completata'].includes(status) ? 0 : 1)
+    assert.equal(camereDellaNottePerStato('2026-12-18', occupato, 4).libere.length, 1)
+  }
+  const senza = { ...ctx, camere: camere.map(c => ({ ...c, has_extra_bed: false })) }
+  assert.equal(camereDellaNottePerStato(iso, senza, 4).libere.length, 0)
+})
+
+test('Cambia date: piano e prezzo di ogni camera al crescere degli ospiti, listino sintetico', () => {
+  const iso = '2026-12-17'
+  const casi: [CameraStriscia, number[]][] = [
+    [{ ...AMELIA, has_extra_bed: true, base_price: 70, extra_bed_price: 5 }, [70, 75]],
+    [{ ...AMBRA, name: 'Allegra', id: 'allegra', base_price: 80 }, [80, 80, 90]],
+    [{ ...AMBRA, base_price: 80 }, [80, 80, 90]],
+    [{ ...LENA, double_price: 90 }, [80, 80, 90, 100]],
+  ]
+  for (const [c, prezzi] of casi) {
+    const prima = c.name === 'Lena' ? AMBRA : LENA
+    const [linea] = lineeDelSoggiorno([riga('a', prima, '2026-12-14', iso)])
+    const ctx = { camere: [prima, c], ospiti: 2, altre: [] }
+    const base = nottiConDate(linea.notti, '2026-12-14', '2026-12-18', ctx, { [iso]: c.id })
+    for (const [i, prezzo] of prezzi.entries()) {
+      const n = completaNotte(base[3], { persone: i + 1, lettoManuale: false }, ctx)
+      assert.equal(erroreNuovaNotte(n, ctx), null)
+      const piano = pianoNotti([...linea.notti, n], linea.segmenti, ctx)
+      assert.equal(piano.errore, null)
+      assert.equal(piano.crea[0].total_amount, prezzo, c.name + ' in ' + (i + 1))
+      assert.equal(piano.crea[0].num_guests, i + 1)
+    }
+  }
+})
+
+test('Cambia date: Amelia a 5 € per notte anche con impostazione 10 e supplemento precedente 10', () => {
+  const amelia = { ...AMELIA, has_extra_bed: true, base_price: 70, extra_bed_price: 10 }
+  const ctx = { camere: [{ ...AMBRA, base_price: 80 }, amelia], altre: [], ospiti: 2 }
+  for (const prima of ctx.camere) {
+    const iniziale = riga('a', prima, '2026-12-16', '2026-12-17', {
+      num_guests: prima.name === 'Amelia' ? 2 : 3, extra_bed: true, extra_bed_dates: ['2026-12-16'],
+      extra_bed_importo: 10, extra_bed_criterio: 'notte', extra_bed_total: 10, total_amount: Number(prima.base_price) + 10,
+    })
+    const [linea] = lineeDelSoggiorno([iniziale])
+    const estese = nottiConDate(linea.notti, '2026-12-16', '2026-12-19', ctx,
+      { '2026-12-17': amelia.id, '2026-12-18': amelia.id })
+    const nuove = estese.map((n, i) => i ? completaNotte(n, { persone: 2, lettoManuale: false }, ctx) : n)
+    const piano = pianoNotti(nuove, linea.segmenti, ctx)
+    assert.equal(piano.errore, null)
+    assert.deepEqual(piano.aggiorna, [])
+    assert.deepEqual(piano.annulla, [])
+    assert.equal(piano.crea.length, 1)
+    const [r] = piano.crea
+    assert.deepEqual([r.room_id, r.extra_bed_importo, r.extra_bed_criterio, r.extra_bed_total, r.total_amount],
+      [amelia.id, 5, 'notte', 10, 150])
+    assert.deepEqual(r.extra_bed_dates, ['2026-12-17', '2026-12-18'])
+    assert.equal(piano.tratti[1].accordoLetto?.importo, 5)
+    assert.equal(contoDopoNotti(piano, linea, [iniziale])?.dopoCent, (iniziale.total_amount + 150) * 100)
+  }
+})
+
+test('Cambia date: i 5 € nuovi di Amelia non riscrivono un accordo già salvato, anche dopo la rilettura', () => {
+  const amelia = { ...AMELIA, has_extra_bed: true, base_price: 70, extra_bed_price: 10 }
+  const ctx = { camere: [amelia], altre: [], ospiti: 2 }
+  for (const criterio of ['totale', 'ogni4', 'notte']) {
+    const originale = riga('a', amelia, '2026-12-15', '2026-12-17', {
+      extra_bed: true, extra_bed_dates: ['2026-12-15', '2026-12-16'],
+      extra_bed_importo: criterio === 'notte' ? 6 : 12, extra_bed_criterio: criterio, extra_bed_total: 12, total_amount: 152,
+    })
+    const [linea] = lineeDelSoggiorno([originale])
+    const estese = nottiConDate(linea.notti, '2026-12-15', '2026-12-18', ctx)
+    const nuove = [...linea.notti, completaNotte(estese[2], undefined, ctx)]
+    const piano = pianoNotti(nuove, linea.segmenti, ctx)
+    assert.equal(piano.errore, null)
+    assert.deepEqual(piano.aggiorna, [])
+    assert.deepEqual(piano.annulla, [])
+    assert.equal(piano.crea[0].total_amount, 75)
+    assert.equal(contoDopoNotti(piano, linea, [originale])?.dopoCent, 22700)
+    const [riletta] = lineeDelSoggiorno([{ ...originale, group_id: 'g' }, {
+      ...piano.crea[0], id: 'b', group_id: 'g', rooms: amelia, status: 'confermata',
+    }])
+    const dopo = pianoNotti(riletta.notti, riletta.segmenti, ctx)
+    assert.equal(dopo.errore, null)
+    assert.deepEqual(dopo.tratti.map(t => t.pienoCent), [15200, 7500])
+    assert.deepEqual(dopo.aggiorna, [])
+  }
 })
