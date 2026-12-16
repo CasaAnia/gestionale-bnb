@@ -246,3 +246,16 @@ test('i due punti che cambiano le date lo usano solo per l’ARRIVO, per ogni li
   assert.match(nuova, /onArrivo=\{v => cambiaLinea\(linea\.gruppo, \{ arrivo: v \}\)\}/)
   assert.match(nuova, /onPartenza=\{v => cambiaLinea\(linea\.gruppo, \{ partenza: v \}\)\}/)
 })
+
+test('Cambia date: Ambra 14–17, tripla solo il 17, ritorno automatico in Ambra dal 18', () => {
+  const [linea] = lineeDelSoggiorno([riga('a', AMBRA, '2026-12-14', '2026-12-17')])
+  const tripla = { ...LENA, name: 'Tripla' }
+  const ctx = { camere: [AMBRA, tripla], ospiti: 2, altre: [riga('b', AMBRA, '2026-12-17', '2026-12-18')] }
+  const estendi = (id: string) => nottiConDate(linea.notti, '2026-12-14', '2026-12-20', ctx,
+    { '2026-12-14': tripla.id, '2026-12-17': id })
+  assert.equal(estendi(AMBRA.id)[3].cameraId, null)
+  const nuove = estendi(tripla.id)
+  assert.deepEqual(nuove.slice(0, 3), linea.notti)
+  assert.deepEqual(nuove.slice(3).map(n => n.camera), ['Tripla', 'Ambra', 'Ambra'])
+  assert.equal(pianoNotti(nuove, linea.segmenti, ctx).errore, null)
+})

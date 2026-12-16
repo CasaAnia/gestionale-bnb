@@ -12,7 +12,7 @@ import Foglio, { PiedeFoglio } from './Foglio'
 import CampoData from '@/components/nuova/CampoData'
 import { MATTONE, OTTONE } from '@/components/nuova/PezziNuova'
 import { TITOLO_DATE, ERRORE_DATE, dateLinea, nottiConDate, partenzaSpostandoArrivo } from '@/lib/lineeSoggiorno'
-import type { ContestoNotti, NotteStriscia } from '@/lib/strisciaNotti'
+import { camereDellaNotte, type ContestoNotti, type NotteStriscia } from '@/lib/strisciaNotti'
 import { ALTEZZE_FOGLI } from '@/lib/altezzeFogli'
 
 export const FATTO_DATE = 'Salva'   // (Ania, 17/09/2026: «Salva», non «Fatto»)
@@ -30,8 +30,11 @@ export default function FoglioDate({ notti, contesto, sottotitolo, contoDopo, on
   const adesso = dateLinea(notti)
   const [arrivo, setArrivo] = useState(adesso?.arrivo ?? '')
   const [partenza, setPartenza] = useState(adesso?.partenza ?? '')
+  const [scelte, setScelte] = useState<Record<string, string>>({})
   const dateBuone = Boolean(arrivo && partenza && partenza > arrivo)
-  const bozza = dateBuone ? nottiConDate(notti, arrivo, partenza, contesto) : notti
+  const bozza = dateBuone ? nottiConDate(notti, arrivo, partenza, contesto, scelte) : notti
+  const esistenti = new Set(notti.map(n => n.iso))
+  const aggiunte = bozza.filter(n => !esistenti.has(n.iso))
   const conto = dateBuone ? contoDopo(bozza) : { testo: ERRORE_DATE, guaio: true }
 
   return (
@@ -40,6 +43,25 @@ export default function FoglioDate({ notti, contesto, sottotitolo, contoDopo, on
       {/* cambiando l'arrivo la partenza si sposta con le stesse notti (Ania, 29/09/2026); la partenza non tocca l'arrivo */}
       <CampoData etichetta="Arrivo" valore={arrivo} onValore={v => { setPartenza(partenzaSpostandoArrivo(arrivo, partenza, v)); setArrivo(v) }} dati="arrivo" ottone />
       <CampoData etichetta="Partenza" valore={partenza} onValore={setPartenza} min={arrivo || undefined} dati="partenza" ottone />
+      {aggiunte.map(n => {
+        const libere = camereDellaNotte(n.iso, contesto)
+        const [, mese, giorno] = n.iso.split('-')
+        return (
+          <label key={n.iso} style={{ display: 'block', marginTop: 10, fontSize: 14 }}>
+            Notte del {giorno}/{mese}
+            {n.motivo && <span style={{ color: MATTONE }}> · {n.motivo}</span>}
+            <select value={n.cameraId ?? ''} disabled={!libere.length}
+              onChange={e => {
+                const id = e.target.value
+                setScelte(prima => ({ ...prima, [n.iso]: id }))
+              }}
+              style={{ display: 'block', width: '100%', marginTop: 4, padding: 10, borderRadius: 10, border: '1px solid #cabda5', background: 'white', color: 'inherit', fontSize: 16 }}>
+              <option value="" disabled>{libere.length ? 'Scegli camera' : 'Nessuna camera libera'}</option>
+              {libere.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+        )
+      })}
       {/* il conto non si anticipa qui (Ania, 17/09/2026): lo dice il pop-up dopo «Fatto»; resta solo il motivo se così non si può salvare */}
       {conto && conto.guaio && <p data-conto-dopo style={{ marginTop: 14, fontSize: 13, fontWeight: 600, color: MATTONE }}>{conto.testo}</p>}
       <PiedeFoglio azione={FATTO_DATE} onAzione={() => { if (dateBuone && !(conto && conto.guaio)) onFatto(bozza) }} onAnnulla={onChiudi} dati="date" />

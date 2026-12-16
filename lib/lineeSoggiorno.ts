@@ -166,7 +166,7 @@ export function dateLinea(notti: NotteStriscia[]): { arrivo: string; partenza: s
   return { arrivo: dentro[0].iso, partenza: giornoDopo(dentro[dentro.length - 1].iso) }
 }
 
-export function nottiConDate(notti: NotteStriscia[], arrivo: string, partenza: string, contesto: ContestoNotti): NotteStriscia[] {
+export function nottiConDate(notti: NotteStriscia[], arrivo: string, partenza: string, contesto: ContestoNotti, scelte: Record<string, string> = {}): NotteStriscia[] {
   if (!arrivo || !partenza || partenza <= arrivo) return notti
   const per = new Map(notti.map(n => [n.iso, n]))
   const dentro = notti.filter(n => n.dentro)
@@ -177,7 +177,8 @@ export function nottiConDate(notti: NotteStriscia[], arrivo: string, partenza: s
     if (c) return c
     const modello = (prima && iso < prima.iso ? prima : ultima) ?? prima
     if (!modello) return { iso, cameraId: null, camera: null, letto: false, dentro: true, persone: contesto.ospiti, motivo: null, parallela: false }
-    const libera = modello.cameraId ? camereDellaNotte(iso, contesto).find(x => x.id === modello.cameraId) ?? null : null
+    const richiesta = scelte[iso] ?? modello.cameraId
+    const libera = camereDellaNotte(iso, contesto).find(x => x.id === richiesta)
     const letto = Boolean(modello.letto && libera && lettoDisponibileNotte(iso, libera.id, contesto))
     return {
       iso, dentro: true, parallela: false,
@@ -185,7 +186,7 @@ export function nottiConDate(notti: NotteStriscia[], arrivo: string, partenza: s
       camera: libera ? libera.name : null,
       letto,
       persone: modello.persone,
-      motivo: libera ? null : (modello.camera ? `${modello.camera} è occupata` : null),
+      motivo: libera ? null : scelte[iso] ? 'Camera non più disponibile' : (modello.camera ? `${modello.camera} è occupata` : null),
     }
   })
 }

@@ -15,7 +15,7 @@ export const ALTEZZE_FOGLI = {
   // nell'anteprima finta (FoglioMaison con l'altezza libera, poi rimessa):
   // così i tasti stanno sempre nello stesso punto, subito sotto, e niente
   // spazio vuoto in più. Fra parentesi il caso misurato.
-  date: 293,            // la linea di una camera fra due (sottotitolo «Lena · 20 → 22 nov»)
+  date: 530,            // la linea di una camera fra due (sottotitolo «Lena · 20 → 22 nov»)
   cambioCamera: 417,    // 24 notti da scegliere (Ventiquattro Notti); oltre, scorre dentro
   togliCamera: 226,     // la domanda, la spiegazione e i due comandi
   sconto: 382,          // «Percentuale» o «Prezzo finale» coi tre numeri
